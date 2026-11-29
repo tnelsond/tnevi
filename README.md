@@ -130,6 +130,11 @@ In Normal mode, `x`, `h` and `l` still treat a whole cluster as one character.
 
 Indent (`>`/`<`) uses 4 spaces.
 
+## Troubleshooting
+
+- **Last keyboard error:** if the keyboard ever crashes or something goes wrong while handling a key or touch, the error is kept on the phone, with no network involved. The setup screen then shows a *Last keyboard error* section with **Copy** and **Clear** buttons. Event handlers are guarded, so an error is logged instead of taking the keyboard down.
+- **Red underlines and an "Add to dictionary / Delete" menu on Khmer text:** this comes from Android's spell checker or the browser's, not from the keyboard. Khmer has no spaces, so a whole phrase can look like one unknown word, and tapping it opens that menu instead of the keyboard. Turn the spell checker off under *Settings → System → Languages & input → Spell checker*. In Chrome-based apps, also check Chrome's spell-check setting.
+
 ## Building
 
 ```sh

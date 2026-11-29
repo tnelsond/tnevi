@@ -23,7 +23,8 @@ import android.widget.TextView;
 /** Setup screen: enable/select the keyboard, settings, a practice field and a cheat sheet. */
 public final class MainActivity extends Activity {
 
-    private TextView status, packs;
+    private TextView status, packs, lastError;
+    private LinearLayout errorBox;
     private float dp;
 
     private static final String CHEAT =
@@ -123,6 +124,42 @@ public final class MainActivity extends Activity {
         packs.setPadding(0, px(6), 0, 0);
         col.addView(packs);
 
+        // Last keyboard error (kept on the phone only), so it can be sent to the developer.
+        errorBox = new LinearLayout(this);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setPadding(0, px(16), 0, 0);
+        TextView errTitle = text("Last keyboard error", 17);
+        errTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        errorBox.addView(errTitle);
+        lastError = text("", 11);
+        lastError.setTypeface(Typeface.MONOSPACE);
+        lastError.setTextIsSelectable(true);
+        lastError.setMaxLines(12);
+        errorBox.addView(lastError);
+        LinearLayout errButtons = new LinearLayout(this);
+        Button copy = new Button(this);
+        copy.setText("Copy");
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("TneVi error",
+                        prefs.getString(VimKeyboardService.PREF_LAST_ERROR, "")));
+                android.widget.Toast.makeText(MainActivity.this, "Copied", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        Button clear = new Button(this);
+        clear.setText("Clear");
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.edit().remove(VimKeyboardService.PREF_LAST_ERROR).apply();
+                refreshStatus();
+            }
+        });
+        errButtons.addView(copy);
+        errButtons.addView(clear);
+        errorBox.addView(errButtons);
+        col.addView(errorBox);
+
         TextView tryIt = text("Practice here:", 15);
         tryIt.setPadding(0, px(16), 0, px(4));
         col.addView(tryIt);
@@ -163,6 +200,9 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
+        String err = getSharedPreferences(VimKeyboardService.PREFS, MODE_PRIVATE).getString(VimKeyboardService.PREF_LAST_ERROR, null);
+        errorBox.setVisibility(err == null ? View.GONE : View.VISIBLE);
+        if (err != null) lastError.setText(err);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < LanguagePacks.PACKAGES.length; i++) {
             LanguagePacks.Status st = LanguagePacks.status(this, LanguagePacks.PACKAGES[i]);

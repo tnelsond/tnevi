@@ -56,6 +56,8 @@ public final class VimKeyboardView extends LinearLayout {
         void onUndo();
         /** Space tapped twice quickly (the view switches language; the service removes the first space). */
         void onDoubleSpace();
+        /** Something failed while handling a touch; the keyboard keeps running. */
+        void onError(String where, RuntimeException e);
     }
 
     private static final int BG = 0xFF15171C, KEY = 0xFF2B2F38, KEY_PRESSED = 0xFF4A505E,
@@ -536,6 +538,20 @@ public final class VimKeyboardView extends LinearLayout {
     private final OnTouchListener touch = new OnTouchListener() {
         @SuppressLint("ClickableViewAccessibility")
         @Override public boolean onTouch(View v, MotionEvent ev) {
+            try {
+                return handleTouch(v, ev);
+            } catch (RuntimeException e) {
+                listener.onError("touch", e);
+                cancelTimers();
+                downKind = DOWN_NONE;
+                downView = null;
+                swiping = false;
+                gesture.clear();
+                return true;
+            }
+        }
+
+        private boolean handleTouch(View v, MotionEvent ev) {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     // Fast typing: the next finger lands before the previous one lifts.

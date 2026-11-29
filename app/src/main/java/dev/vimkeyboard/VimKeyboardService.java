@@ -71,8 +71,34 @@ public final class VimKeyboardService extends InputMethodService
     private boolean passthrough;
     private final Set<Integer> consumedHardwareKeys = new HashSet<>();
 
+    public static final String PREF_LAST_ERROR = "last_error";
+
+    /** Keeps the last error on the device (no network) so it can be copied from the setup screen. */
+    static void recordError(Context ctx, String where, Throwable t) {
+        Log.e("VimKeyboard", where, t);
+        java.io.StringWriter sw = new java.io.StringWriter();
+        t.printStackTrace(new java.io.PrintWriter(sw));
+        String trace = sw.toString();
+        if (trace.length() > 6000) trace = trace.substring(0, 6000);
+        String text = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date())
+                + "  " + where + "  (TneVi " + versionName(ctx) + ", Android " + android.os.Build.VERSION.RELEASE + ")\n" + trace;
+        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_LAST_ERROR, text).commit();
+    }
+
+    private static String versionName(Context ctx) {
+        try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
+        catch (Exception e) { return "?"; }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread th, Throwable e) {
+                try { recordError(VimKeyboardService.this, "crash", e); } catch (Throwable ignored) { }
+                if (previous != null) previous.uncaughtException(th, e);
+            }
+        });
         engine = new VimEngine(this);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         engine.setHistory(false, splitHistory(prefs.getString(PREF_HIST_EX, "")));
@@ -176,6 +202,14 @@ public final class VimKeyboardService extends InputMethodService
 
     @Override public void onStartInput(EditorInfo ei, boolean restarting) {
         super.onStartInput(ei, restarting);
+        try {
+            startInput(ei);
+        } catch (RuntimeException e) {
+            recordError(this, "onStartInput", e);
+        }
+    }
+
+    private void startInput(EditorInfo ei) {
         selStart = Math.max(0, ei.initialSelStart);
         selEnd = Math.max(0, ei.initialSelEnd);
         expected.clear();
@@ -185,6 +219,14 @@ public final class VimKeyboardService extends InputMethodService
 
     @Override public void onStartInputView(EditorInfo ei, boolean restarting) {
         super.onStartInputView(ei, restarting);
+        try {
+            startInputView(ei, restarting);
+        } catch (RuntimeException e) {
+            recordError(this, "onStartInputView", e);
+        }
+    }
+
+    private void startInputView(EditorInfo ei, boolean restarting) {
         if (LanguagePacks.fingerprint(this) != packFingerprint) reloadPacks();
         else if (view != null) view.setLanguages(viewLanguages(), langIndex); // settings may have changed
         enterAction = enterActionLabel(ei);
@@ -211,6 +253,15 @@ public final class VimKeyboardService extends InputMethodService
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        try {
+            finishInputView();
+        } catch (RuntimeException e) {
+            recordError(this, "onFinishInputView", e);
+        }
+        super.onFinishInputView(finishingInput);
+    }
+
+    private void finishInputView() {
         saveHistory();
         // Don't leave a block-cursor / visual selection behind in the field.
         if (!passthrough && engine.getMode() != VimEngine.Mode.INSERT && engine.getMode() != VimEngine.Mode.REPLACE) {
@@ -223,7 +274,6 @@ public final class VimKeyboardService extends InputMethodService
                 expect(p, p);
             }
         }
-        super.onFinishInputView(finishingInput);
     }
 
     @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
@@ -243,10 +293,12 @@ public final class VimKeyboardService extends InputMethodService
         if (ic != null) ic.beginBatchEdit();
         try {
             engine.onExternalSelection(newSelStart, newSelEnd);
+            updateUi();
+        } catch (RuntimeException e) {
+            recordError(this, "onUpdateSelection", e);
         } finally {
             if (ic != null) ic.endBatchEdit();
         }
-        updateUi();
     }
 
     private void expect(int s, int e) {
@@ -298,7 +350,7 @@ public final class VimKeyboardService extends InputMethodService
             engine.handleKey(key);
         } catch (RuntimeException e) {
             // Never let an editing bug take down the keyboard.
-            Log.e("VimKeyboard", "error handling " + key, e);
+            recordError(this, "key " + key, e);
             engine.cancelPending();
         } finally {
             ic.endBatchEdit();
@@ -535,6 +587,10 @@ public final class VimKeyboardService extends InputMethodService
                 applyKey("<Esc>");
             applyKey("i");
         }
+    }
+
+    @Override public void onError(String where, RuntimeException e) {
+        recordError(this, where, e);
     }
 
     @Override public void onLongPressSpace() {
